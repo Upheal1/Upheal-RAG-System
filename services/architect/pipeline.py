@@ -113,10 +113,11 @@ def _apply_symptom_overlap_filter(
 
 
 def _load_fallback_candidates(retrieval_query: RetrievalQuery) -> List[ClinicalTask]:
-    from tests.fixtures.clinical_tasks import SAMPLE_TASKS
+    from services.architect.fallback_tasks import SAMPLE_TASKS
 
+    # Copies: later stages write phase and score onto the tasks.
     n = retrieval_query.candidate_count
-    return SAMPLE_TASKS[:n]
+    return [t.model_copy(deep=True) for t in SAMPLE_TASKS[:n]]
 
 
 def retrieve_candidates(
@@ -150,8 +151,8 @@ def retrieve_candidates(
 
     if chroma_kb is not None and chroma_kb.is_healthy():
         raw_tasks = chroma_kb.retrieve_tasks(
+            retrieval_query.model_copy(update={"query_text": query_text}),
             user_context,
-            query_text=query_text,
             top_k=retrieval_query.candidate_count,
         )
         logger.info(
@@ -401,6 +402,10 @@ def run_architect_pipeline(
             rq = apply_directive_constraints(directive, rq)
 
         pre_filtered = retrieve_candidates(user_context, rq, chroma_kb=chroma_kb)
+
+    # Passages flagged safety_risk (e.g. book text about suicide) are not tasks to
+    # hand to a user. Users who report a crisis never reach this point.
+    pre_filtered = [t for t in pre_filtered if not t.safety_risk]
 
     if not pre_filtered:
         rq = retrieval_query or RetrievalQuery()

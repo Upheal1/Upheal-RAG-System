@@ -58,6 +58,7 @@ echo ""
 MIGRATIONS=(
     "012_enable_rls_policies.sql"
     "013_roadmap_ninety_day.sql"
+    "014_sync_versions_and_journal.sql"
 )
 
 echo "→ Running migrations..."

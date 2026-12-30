@@ -10,11 +10,32 @@ import uuid
 from datetime import datetime, timezone
 from typing import List, Optional
 
+from services.auditor.core import ClinicalAuditor
+from services.auditor.i18n import GUIDANCE_MESSAGES
 from services.chat.schemas import ChatMessage, ChatRequest, ChatResponse
 from services.shared.logging import get_logger
 from services.shared.state import SupabaseSyncHook
 
 logger = get_logger(__name__)
+
+
+class ChatSessionNotFoundError(ValueError):
+    """The session does not exist or belongs to another user."""
+
+
+def _crisis_reply(user_message: str) -> Optional[ChatMessage]:
+    """Return emergency guidance if the message contains crisis language."""
+    # The Arabic auditor checks the English and the Arabic keywords.
+    is_crisis, _ = ClinicalAuditor(locale="ar").detect_crisis(user_message)
+    if not is_crisis:
+        return None
+    is_arabic = any("\u0600" <= ch <= "\u06ff" for ch in user_message)
+    return ChatMessage(
+        role="assistant",
+        content=GUIDANCE_MESSAGES["ar" if is_arabic else "en"]["red"],
+        metadata={"safety_status": "RED"},
+        created_at=datetime.now(timezone.utc).isoformat(),
+    )
 
 
 class ChatService:
@@ -53,8 +74,38 @@ class ChatService:
         ChatResponse
             AI response with session info
         """
-        # Get or create session
-        session_id = request.session_id or self._create_session(user_id, request.roadmap_id)
+        crisis_reply = _crisis_reply(request.message)
+        if crisis_reply is None:
+            return self._exchange(user_id, request)
+
+        logger.warning("chat.crisis_detected", user_id=user_id)
+        try:
+            return self._exchange(user_id, request, reply=crisis_reply)
+        except Exception as e:
+            # Emergency guidance must reach the user even if storage is down.
+            logger.error("chat.crisis.persist_failed", error=str(e))
+            return ChatResponse(
+                session_id=request.session_id or str(uuid.uuid4()),
+                message_id=str(uuid.uuid4()),
+                assistant_message=crisis_reply,
+                history=[
+                    ChatMessage(role="user", content=request.message),
+                    crisis_reply,
+                ],
+            )
+
+    def _exchange(
+        self,
+        user_id: str,
+        request: ChatRequest,
+        reply: Optional[ChatMessage] = None,
+    ) -> ChatResponse:
+        """Store the message, answer it (with *reply* if given) and store the answer."""
+        if request.session_id:
+            self._require_session(request.session_id, user_id)
+            session_id = request.session_id
+        else:
+            session_id = self._create_session(user_id, request.roadmap_id)
         
         # Store user message
         user_message = ChatMessage(
@@ -68,7 +119,9 @@ class ChatService:
         history = self._get_session_history(session_id)
         
         # Generate AI response (placeholder - integrate with actual LLM)
-        assistant_message = self._generate_response(request.message, history, request.roadmap_id)
+        assistant_message = reply or self._generate_response(
+            request.message, history, request.roadmap_id
+        )
         
         # Store assistant message
         self._store_message(session_id, assistant_message)
@@ -148,7 +201,11 @@ class ChatService:
         List[ChatMessage]
             List of messages in chronological order
         """
-        # Verify session belongs to user
+        self._require_session(session_id, user_id)
+        return self._get_session_history(session_id)
+
+    def _require_session(self, session_id: str, user_id: str) -> None:
+        """Raise ChatSessionNotFoundError unless the session belongs to the user."""
         session_response = (
             self.client.table(self._sessions_table)
             .select("*")
@@ -158,9 +215,7 @@ class ChatService:
         )
         
         if not session_response.data:
-            raise ValueError("Session not found or access denied")
-        
-        return self._get_session_history(session_id)
+            raise ChatSessionNotFoundError("Session not found or access denied")
     
     def _get_session_history(self, session_id: str) -> List[ChatMessage]:
         """Internal: get session history without access check."""

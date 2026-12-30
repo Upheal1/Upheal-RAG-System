@@ -14,10 +14,12 @@ from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional
 
 from services.architect.pipeline import run_architect_pipeline
+from services.auditor.core import build_emergency_roadmap
 from services.assessment.core import (
     build_retrieval_query_text,
     build_screen_time_insights,
     build_user_context,
+    detect_crisis_signal,
     gad7_raw_total,
     infer_answers_dict,
     phq9_raw_total,
@@ -49,12 +51,29 @@ def _get_kb():
 
 ASSESSMENT_STAGE = "gateway.assess"
 
+# The 90-day plan cycles through every candidate, so fetch well beyond top_n.
+PLAN_CANDIDATE_COUNT = 30
+
+
+def _db_user_id(user_id: str) -> str:
+    """
+    Map a caller id to the UUID used in Supabase.
+
+    The JWT `sub` claim already is `users.id`, so it must be stored unchanged;
+    only non-UUID ids (local tooling, tests) are hashed.
+    """
+    try:
+        return str(uuid.UUID(user_id))
+    except ValueError:
+        return str(uuid.uuid5(uuid.NAMESPACE_URL, user_id))
+
 
 def _persist_assessment_to_supabase(
     user_id: str,
     response: AssessGatewayResponse,
     answers: Dict[str, int],
     screen_time_minutes: float,
+    locale: str = "en",
 ) -> None:
     """
     Fire-and-forget Supabase post-writes for assessment_responses,
@@ -65,8 +84,8 @@ def _persist_assessment_to_supabase(
 
         assessment_hook = SupabaseSyncHook("assessment_responses")
         row = {
-            "user_id": str(uuid.uuid5(uuid.NAMESPACE_URL, user_id)),
-            "locale": "en",
+            "user_id": _db_user_id(user_id),
+            "locale": locale,
             "form_payload": {"answers": answers},
             "gad7_score": gad7_raw_total(answers) if answers else 0,
             "phq9_score": phq9_raw_total(answers) if answers else 0,
@@ -84,13 +103,20 @@ def _persist_assessment_to_supabase(
             error=str(e),
         )
 
+    # A crisis response is not a 90-day plan; storing it as an ACTIVE roadmap would
+    # tell the app that no re-assessment is needed.
+    if response.safety_status == "RED":
+        return
+
     try:
         from services.shared.state import SupabaseSyncHook
 
         roadmap_hook = SupabaseSyncHook("roadmaps")
-        user_uuid = str(uuid.uuid5(uuid.NAMESPACE_URL, user_id))
+        user_uuid = _db_user_id(user_id)
 
-        existing = roadmap_hook.fetch_one({"user_id": user_uuid})
+        existing = roadmap_hook.fetch_one(
+            {"user_id": user_uuid}, order_by="generation_number"
+        )
         generation_number = 1
         if existing and "generation_number" in existing:
             generation_number = int(existing["generation_number"]) + 1
@@ -116,8 +142,12 @@ def _persist_assessment_to_supabase(
                 }
                 try:
                     tasks_hook.insert_row(task_row)
-                except Exception:
-                    pass
+                except Exception as e:
+                    logger.warning(
+                        "orchestrator.persist.roadmap_task.failed",
+                        task_id=task.task_id,
+                        error=str(e),
+                    )
 
         logger.info(
             "orchestrator.persist.roadmaps",
@@ -215,7 +245,7 @@ def _run_architect(
     candidate_tasks = _get_kb().retrieve_tasks(
         RetrievalQuery(query_text=query_text),
         user_context,
-        top_k=top_n,
+        top_k=max(top_n, PLAN_CANDIDATE_COUNT),
     )
 
     candidate_tasks = _sequence_tasks(list(candidate_tasks), user_context)
@@ -367,6 +397,34 @@ def _safe_fallback_response(
         next_checkup_days=7,
     )
 
+    return _response_without_retrieval(
+        advisory_roadmap, answers, session_id, query_used="fallback"
+    )
+
+
+def _crisis_response(
+    user_id: str,
+    session_id: Optional[str],
+    answers: Optional[Dict[str, int]],
+    locale: str,
+) -> AssessGatewayResponse:
+    """RED response for a self-reported crisis. Needs no KB, model or network."""
+    return _response_without_retrieval(
+        build_emergency_roadmap(user_id, locale=locale),
+        answers,
+        session_id,
+        query_used="crisis",
+    )
+
+
+def _response_without_retrieval(
+    roadmap: FinalRoadmap,
+    answers: Optional[Dict[str, int]],
+    session_id: Optional[str],
+    *,
+    query_used: str,
+) -> AssessGatewayResponse:
+    """Wrap a fixed roadmap in the gateway response, scoring whatever was answered."""
     answers = answers or {}
     gad_total = gad7_raw_total(answers) if answers else 0
     phq_total = phq9_raw_total(answers) if answers else 0
@@ -378,7 +436,7 @@ def _safe_fallback_response(
     )
 
     return AssessGatewayResponse(
-        **advisory_roadmap.model_dump(),
+        **roadmap.model_dump(),
         anxiety_probability=float(anxiety_probability),
         depression_probability=float(depression_probability),
         severity={
@@ -387,10 +445,28 @@ def _safe_fallback_response(
         },
         comorbidity="false",
         rag_recommendations=[],
-        query_used="fallback",
+        query_used=query_used,
         timestamp=datetime.now(timezone.utc).isoformat(),
         session_id=session_id,
     )
+
+
+def _spawn_persist(
+    user_id: str,
+    response: AssessGatewayResponse,
+    answers: Dict[str, int],
+    screen_time_minutes: float,
+    locale: str,
+) -> None:
+    """Persist in the background; never blocks or breaks the response."""
+    try:
+        threading.Thread(
+            target=_persist_assessment_to_supabase,
+            args=(user_id, response, answers, screen_time_minutes, locale),
+            daemon=True,
+        ).start()
+    except Exception as e:
+        logger.warning("orchestrator.persist.spawn_failed", error=str(e))
 
 
 # ---------------------------------------------------------------------------
@@ -419,8 +495,15 @@ def run_assessment_chain(
     fallback response is returned — never a stack trace.
     """
     chain_t0 = time.monotonic()
-    answers = answers or {}
+    answers = answers or infer_answers_dict(raw_payload) or {}
     query_text = ""
+
+    # --- Stage 0: Crisis gate. Runs first so that no later failure can hide it. ---
+    if detect_crisis_signal(raw_payload, answers):
+        logger.warning(f"{ASSESSMENT_STAGE}.crisis_detected", user_id=user_id)
+        response = _crisis_response(user_id, session_id, answers, locale)
+        _spawn_persist(user_id, response, answers, screen_time_minutes, locale)
+        return response
 
     # --- Stage 1: Profiler ---
     try:
@@ -469,14 +552,6 @@ def run_assessment_chain(
     )
 
     # --- Post-write to Supabase (fire-and-forget in background) ---
-    try:
-        persist_thread = threading.Thread(
-            target=_persist_assessment_to_supabase,
-            args=(user_id, response, answers, screen_time_minutes),
-            daemon=True,
-        )
-        persist_thread.start()
-    except Exception as e:
-        logger.warning("orchestrator.persist.spawn_failed", error=str(e))
+    _spawn_persist(user_id, response, answers, screen_time_minutes, locale)
 
     return response

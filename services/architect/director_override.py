@@ -166,22 +166,7 @@ def _load_from_state(user_uuid: UUID) -> Optional[DirectorDirective]:
     """Load directive using SupabaseSyncHook from state.py."""
     from services.shared.state import SupabaseSyncHook
 
-    hook = SupabaseSyncHook("roadmap_mutations")
-    now = datetime.now(timezone.utc).isoformat()
-
-    row = hook.fetch_one({"user_id": str(user_uuid)})
-
-    if not row:
-        return None
-
-    valid_until = row.get("valid_until")
-    if valid_until:
-        if isinstance(valid_until, str):
-            valid_until = datetime.fromisoformat(valid_until.replace("Z", "+00:00"))
-        if datetime.now(timezone.utc) > valid_until:
-            return None
-
-    return _parse_directive_from_row(row)
+    return _load_from_client(SupabaseSyncHook("roadmap_mutations").client, user_uuid)
 
 
 def apply_directive_constraints(

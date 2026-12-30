@@ -31,7 +31,7 @@ router = APIRouter(prefix="/journal", tags=["journal"])
     response_model=JournalListResponse,
     responses={401: {"description": "Unauthorized"}},
 )
-async def list_journal_entries(
+def list_journal_entries(
     page: int = Query(1, ge=1),
     limit: int = Query(20, ge=1, le=100),
     include_archived: bool = False,
@@ -73,7 +73,7 @@ async def list_journal_entries(
         422: {"description": "Validation error"},
     },
 )
-async def create_journal_entry(
+def create_journal_entry(
     request: JournalEntryCreate,
     user: AuthenticatedUser = Depends(get_current_user),
 ) -> JournalEntry:
@@ -105,7 +105,7 @@ async def create_journal_entry(
         404: {"description": "Entry not found"},
     },
 )
-async def get_journal_entry(
+def get_journal_entry(
     entry_id: str,
     user: AuthenticatedUser = Depends(get_current_user),
 ) -> JournalEntry:
@@ -146,7 +146,7 @@ async def get_journal_entry(
         422: {"description": "Validation error"},
     },
 )
-async def update_journal_entry(
+def update_journal_entry(
     entry_id: str,
     request: JournalEntryUpdate,
     user: AuthenticatedUser = Depends(get_current_user),
@@ -189,7 +189,7 @@ async def update_journal_entry(
         404: {"description": "Entry not found"},
     },
 )
-async def archive_journal_entry(
+def archive_journal_entry(
     entry_id: str,
     user: AuthenticatedUser = Depends(get_current_user),
 ) -> None:

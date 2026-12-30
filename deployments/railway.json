@@ -31,11 +31,11 @@
         },
         {
           "key": "UPHEAL_CHROMA_PATH",
-          "value": "./data/vector_db_mini_enriched"
+          "value": "./data/vector_db_mini"
         },
         {
           "key": "UPHEAL_CHROMA_COLLECTION",
-          "value": "clinical_rag_mini_enriched"
+          "value": "clinical_rag_mini"
         },
         {
           "key": "UPHEAL_EMBEDDING_MODEL",

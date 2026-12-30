@@ -7,6 +7,7 @@ from fastapi import APIRouter
 from pydantic import BaseModel, Field
 
 from services.knowledge_base.chroma_adapter import ChromaKnowledgeBase
+from services.knowledge_base.stats import count_indexed_documents
 
 router = APIRouter()
 _kb = None
@@ -82,8 +83,7 @@ def health_check() -> KnowledgeBaseHealthResponse:
             db_file = p / "chroma.sqlite3"
             healthy = db_file.exists()
             if healthy:
-                items = [f for f in p.iterdir() if f.is_dir() and len(f.name) == 36 and '-' in f.name]
-                count = max(len(items), 1)
+                count = count_indexed_documents(chroma_path)
     except Exception:
         pass
 

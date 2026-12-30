@@ -140,7 +140,10 @@ class TestRoadmapHappyPath:
                 "user_id": "test-user",
                 "session_id": "s-1",
                 "screen_time_minutes": 90,
-                "answers": {f"gad7_q{i}": 1 for i in range(1, 8)},
+                "answers": {
+                    **{f"gad7_q{i}": 1 for i in range(1, 8)},
+                    **{f"phq9_q{i}": 0 for i in range(1, 10)},
+                },
             },
         )
 
