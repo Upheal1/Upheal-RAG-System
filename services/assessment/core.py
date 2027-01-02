@@ -420,8 +420,40 @@ def _extract_suicidal_flag(raw_forms_json: Any) -> bool:
     rf = raw_forms_json.get("risk_flags")
     if not isinstance(rf, dict):
         return False
-    if "suicidal" in rf:
-        return bool(rf["suicidal"])
+    flag = rf.get("suicidal")
+    if isinstance(flag, str):
+        return flag.strip().lower() not in ("", "0", "false", "no")
+    return bool(flag)
+
+
+# PHQ-9 item 9 asks about thoughts of being better off dead or of self-harm.
+# Any non-zero answer is a positive screen, whatever the total score is.
+PHQ9_SUICIDE_ITEM = "phq9_q9"
+PHQ9_SUICIDE_ITEM_THRESHOLD = 1
+
+
+def detect_crisis_signal(
+    raw_forms_json: Any, answers: Optional[Dict[str, int]] = None
+) -> bool:
+    """
+    Return True when the submission itself reports suicidal ideation, through
+    `risk_flags.suicidal` or PHQ-9 item 9.
+
+    Deliberately independent of scale validation, so an incomplete form can never
+    hide a crisis signal.
+    """
+    payloads = raw_forms_json if isinstance(raw_forms_json, list) else [raw_forms_json]
+    if any(_extract_suicidal_flag(p) for p in payloads):
+        return True
+
+    for source in [answers, *(infer_answers_dict(p) for p in payloads)]:
+        for key, value in (source or {}).items():
+            if str(key).lower() == PHQ9_SUICIDE_ITEM:
+                try:
+                    if int(value) >= PHQ9_SUICIDE_ITEM_THRESHOLD:
+                        return True
+                except (TypeError, ValueError):
+                    continue
     return False
 
 

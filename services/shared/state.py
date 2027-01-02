@@ -196,11 +196,20 @@ class SupabaseSyncHook:
 
     # ---- read ----
 
-    def fetch_one(self, filters: Dict[str, Any]) -> Optional[Dict[str, Any]]:
-        """Fetch a single row matching *filters* (equality)."""
+    def fetch_one(
+        self, filters: Dict[str, Any], order_by: Optional[str] = None
+    ) -> Optional[Dict[str, Any]]:
+        """
+        Fetch a single row matching *filters* (equality).
+
+        With *order_by*, returns the row with the highest value in that column;
+        otherwise which of several matching rows is returned is undefined.
+        """
         query = self.client.table(self.table).select("*")
         for col, val in filters.items():
             query = query.eq(col, val)
+        if order_by:
+            query = query.order(order_by, desc=True)
         resp = query.limit(1).execute()
         rows = resp.data or []
         return rows[0] if rows else None

@@ -13,7 +13,7 @@ Deployed to **Render** (free tier, 512MB RAM) at `https://upheal-rag.onrender.co
 - [`deployments/Dockerfile`](../deployments/Dockerfile) — image build (installs deps, sets `PYTHONPATH`, runs uvicorn on `services.gateway.main:app`)
 - [`deployments/docker-compose.yml`](../deployments/docker-compose.yml) — example `gateway` service mapping port 8000
 - [`deployments/render.yaml`](../deployments/render.yaml) — Render service config
-- [`deployments/upheal-rag.env`](../deployments/upheal-rag.env) — reference for all Render env vars
+- [`deployments/upheal-rag.env`](../deployments/upheal-rag.env) — template of the Render env vars (never put secrets in it)
 - [`.dockerignore`](../.dockerignore) — reduces build context from 430MB+ to ~136MB
 
 ## Build and run (local Docker)
@@ -30,6 +30,15 @@ Or build the Dockerfile directly:
 docker build -f deployments/Dockerfile -t upheal-rag .
 docker run -p 8000:8000 --env-file deployments/upheal-rag.env upheal-rag
 ```
+
+## Secrets
+
+- `SUPABASE_JWT_SECRET` must be the project's **legacy JWT secret**, not the signing key ID.
+  A key ID is a UUID and is public; the gateway ignores it and logs
+  `auth.jwt_secret_is_key_id`. ES256 user tokens keep working through JWKS either way.
+- `UPHEAL_SUPABASE_KEY` (service role) bypasses row level security. Set it only in the host
+  dashboard.
+- Apply migrations through `014` before deploying; persistence and `/api/journal` need it.
 
 ## Render deployment
 

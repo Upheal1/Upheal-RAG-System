@@ -227,6 +227,8 @@ class ClinicalAuditor:
                 if result.emergency_payload
                 else GUIDANCE_MESSAGES[self._locale]["red"]
             )
+            # A crisis response must not carry the ordinary self-help plan.
+            roadmap.days = []
             roadmap.suggested_tasks = [
                 ClinicalTask(
                     task_id="emergency_resources",
@@ -242,6 +244,30 @@ class ClinicalAuditor:
             ]
 
         return roadmap
+
+
+def build_emergency_roadmap(user_id: str, *, locale: str = "en") -> FinalRoadmap:
+    """Return the RED roadmap for a user who reported suicidal ideation."""
+    lang = resolve_locale(locale)
+    message = GUIDANCE_MESSAGES[lang]["red"]
+    return FinalRoadmap(
+        user_id=user_id,
+        overview_paragraph=message,
+        suggested_tasks=[
+            ClinicalTask(
+                task_id="emergency_resources",
+                content=message,
+                symptom_tags=["suicidal"],
+                difficulty=5,
+                xp_reward=0,
+                utility_score=0.0,
+                source_reference="auditor",
+                metadata={"hotlines": HOTLINES[lang]},
+            )
+        ],
+        safety_status="RED",
+        next_checkup_days=1,
+    )
 
 
 # -----------------------------------------------------------------------

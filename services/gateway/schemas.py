@@ -23,7 +23,7 @@ class RoadmapRequest(BaseModel):
     """
     Modern request contract for `POST /api/roadmap`.
 
-    - `user_id` (required): stable identifier for the caller.
+    - `user_id` (optional): ignored; the verified JWT decides who the caller is.
     - `screen_time_minutes`: drives sigmoid R_app in personalization.
     - `screenTimeData`: rich per-app screen time from Flutter. When provided,
       `screen_time_minutes` is derived from `totalMinutes`.
@@ -31,7 +31,7 @@ class RoadmapRequest(BaseModel):
     - `top_n`: number of tasks to include in the roadmap (1-10).
     """
 
-    user_id: str
+    user_id: Optional[str] = None
     session_id: Optional[str] = None
     locale: str = "en"
     raw_forms_json: Dict[str, Any] = Field(default_factory=dict)

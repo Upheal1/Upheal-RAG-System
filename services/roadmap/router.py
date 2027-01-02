@@ -17,7 +17,7 @@ router = APIRouter(tags=["roadmap"])
 
 
 @router.get("/{user_id}/status", response_model=ReassessmentStatus)
-async def get_roadmap_status(
+def get_roadmap_status(
     user_id: str,
     current_user: AuthenticatedUser = Depends(get_current_user),
 ) -> ReassessmentStatus:
@@ -36,7 +36,7 @@ async def get_roadmap_status(
         )
 
     try:
-        hook = SupabaseSyncHook("roadmaps")
+        client = SupabaseSyncHook("roadmaps").client
     except Exception:
         return ReassessmentStatus(
             user_id=user_id,
@@ -45,7 +45,7 @@ async def get_roadmap_status(
         )
 
     result = (
-        hook.client.table("roadmaps")
+        client.table("roadmaps")
         .select("*")
         .eq("user_id", user_id)
         .order("valid_from", desc=True)

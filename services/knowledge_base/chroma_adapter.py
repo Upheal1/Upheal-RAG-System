@@ -106,13 +106,14 @@ def _build_where_filter(
     return {"$and": [tag_filter, difficulty_clause]}
 
 
-def _build_where_document_filter(query_text: str) -> Optional[Dict[str, Any]]:
-    if not query_text:
-        return None
-    search_terms = [t for t in query_text.split() if len(t) > 3]
-    if not search_terms:
-        return None
-    return {"$contains": search_terms[0].lower()}
+def _similarity_from_distance(distance: float, space: str) -> float:
+    """
+    Convert a Chroma distance to cosine similarity, clamped to 0..1.
+
+    Embeddings are unit length, so Chroma's squared-L2 distance is 2 - 2*cos.
+    """
+    similarity = 1.0 - (distance / 2.0 if space == "l2" else distance)
+    return max(0.0, min(1.0, similarity))
 
 
 class ChromaKnowledgeBase:
@@ -120,9 +121,8 @@ class ChromaKnowledgeBase:
     Chroma adapter: semantic search plus optional metadata filter when using
     an enriched index (see `services/ingestion/build_index.py`).
 
-    Uses HNSW with cosine similarity for ANN retrieval.  The collection is
-    created / opened with explicit metadata so that `hnsw:space` is always
-    ``cosine`` regardless of the client version.
+    The distance function is a property of the index on disk (the bundled one is
+    ``l2``), so it is read from the opened collection rather than assumed.
     """
 
     def __init__(
@@ -130,7 +130,7 @@ class ChromaKnowledgeBase:
         *,
         vector_db_path: Optional[str] = None,
         collection_name: Optional[str] = None,
-        model_name: str = "all-mpnet-base-v2",
+        model_name: Optional[str] = None,
         hnsw_ef_search: int = 128,
         hnsw_ef_construction: int = 200,
         hnsw_m: int = 16,
@@ -144,7 +144,9 @@ class ChromaKnowledgeBase:
         self.collection_name = collection_name or os.environ.get(
             "UPHEAL_CHROMA_COLLECTION", "clinical_rag_mini"
         )
-        self.model_name = model_name
+        self.model_name = model_name or os.environ.get(
+            "UPHEAL_EMBEDDING_MODEL", "all-mpnet-base-v2"
+        )
         self.hnsw_ef_search = hnsw_ef_search
         self.hnsw_ef_construction = hnsw_ef_construction
         self.hnsw_m = hnsw_m
@@ -224,6 +226,15 @@ class ChromaKnowledgeBase:
         except Exception:
             return {}
 
+    def _distance_space(self) -> str:
+        """Return the distance function the opened index was built with."""
+        config = getattr(self._collection, "configuration_json", None)
+        if isinstance(config, dict):
+            space = (config.get("hnsw") or {}).get("space")
+            if space:
+                return str(space)
+        return str(self.get_collection_metadata().get("hnsw:space", "cosine"))
+
     def retrieve_tasks(
         self,
         query: RetrievalQuery,
@@ -249,7 +260,6 @@ class ChromaKnowledgeBase:
         query_embedding = self._model.encode([query_text])
         where = _build_where_filter(user_context, query)
         n_fetch = min(max(top_k * 4, 15), 50)
-        where_document = _build_where_document_filter(query_text)
 
         try:
             kwargs: Dict[str, Any] = {
@@ -259,8 +269,6 @@ class ChromaKnowledgeBase:
             }
             if where:
                 kwargs["where"] = where
-            if where_document:
-                kwargs["where_document"] = where_document
 
             results = self._collection.query(**kwargs)
         except Exception as e:
@@ -273,6 +281,7 @@ class ChromaKnowledgeBase:
                 include=["documents", "metadatas", "distances"],
             )
 
+        space = self._distance_space()
         tasks: List[ClinicalTask] = []
         ids_list = results.get("ids") or [[]]
         doc_row = results["documents"][0]
@@ -282,8 +291,7 @@ class ChromaKnowledgeBase:
 
         for i, (doc, meta, dist) in enumerate(zip(doc_row, meta_row, dist_row)):
             distance = float(dist) if dist is not None else 1.0
-            similarity01 = 1.0 - distance
-            similarity01 = max(0.0, min(1.0, similarity01))
+            similarity01 = _similarity_from_distance(distance, space)
 
             meta_dict = meta if isinstance(meta, dict) else {}
             header = meta_dict.get("header")

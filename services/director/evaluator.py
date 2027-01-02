@@ -28,6 +28,7 @@ class MutationTrigger(str, Enum):
     XP_IMBALANCE = "xp_imbalance"
     DIFFICULTY_MISMATCH = "difficulty_mismatch"
     SAFETY_ESCALATION = "safety_escalation"
+    FRUSTRATION_SIGNAL = "frustration_signal"
 
 
 class MutationSeverity(str, Enum):
@@ -277,7 +278,7 @@ class DirectorEvaluator:
                     metrics.recent_ratings.append(log["user_rating"])
 
                 # Detect frustration signals (quick skips after starting)
-                if interaction_type == "SKIPPED" and log.get("completion_time", 0) < 30:
+                if interaction_type == "SKIPPED" and (log.get("completion_time") or 0) < 30:
                     metrics.frustration_signals += 1
 
             # Calculate averages

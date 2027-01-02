@@ -36,7 +36,7 @@ def make_request(authorization: str | None = None):
     headers = {}
     if authorization is not None:
         headers["Authorization"] = authorization
-    return SimpleNamespace(headers=headers)
+    return SimpleNamespace(headers=headers, state=SimpleNamespace())
 
 
 ES256_TOKEN = (

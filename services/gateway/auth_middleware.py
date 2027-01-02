@@ -5,6 +5,7 @@ Auth middleware for JWT validation using Supabase.
 from __future__ import annotations
 
 import os
+import uuid
 from typing import Optional
 
 import jwt
@@ -31,8 +32,27 @@ _logger = get_logger(__name__)
 
 
 def _get_jwt_secret() -> Optional[str]:
-    """Get JWT secret from environment (may be None if not configured)."""
-    return os.getenv(_JWT_SECRET_ENV)
+    """
+    Get the shared HS256 secret, or None if it is missing or unsafe to use.
+
+    A UUID here is a Supabase signing *key ID* (`kid`), not a secret. Key IDs are
+    public (they are in every token header and in the JWKS document), so accepting
+    one as an HMAC secret would let anyone forge tokens for any user.
+    """
+    secret = os.getenv(_JWT_SECRET_ENV)
+    if secret and is_key_id(secret):
+        _logger.error("auth.jwt_secret_is_key_id - HS256 verification disabled")
+        return None
+    return secret
+
+
+def is_key_id(value: str) -> bool:
+    """Return whether *value* is a UUID, i.e. a public key ID and not a secret."""
+    try:
+        uuid.UUID(value.strip())
+        return True
+    except ValueError:
+        return False
 
 
 def _allow_unverified_jwt() -> bool:
@@ -203,11 +223,13 @@ def get_current_user(
 
     email = payload.get("email")
 
-    return AuthenticatedUser(
+    user = AuthenticatedUser(
         user_id=user_id,
         email=email,
         exp=payload.get("exp"),
     )
+    request.state.user = user  # read by the per-user rate limiter
+    return user
 
 
 def require_auth(

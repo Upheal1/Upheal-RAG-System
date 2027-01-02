@@ -4,7 +4,7 @@ from unittest.mock import MagicMock, patch
 from services.knowledge_base.chroma_adapter import (
     ChromaKnowledgeBase,
     _build_where_filter,
-    _build_where_document_filter,
+    _similarity_from_distance,
     _safety_risk_from_metadata,
     _utility_score_from_metadata,
     DIGITAL_DETOX_TAGS,
@@ -101,18 +101,16 @@ class TestBuildWhereFilter:
         assert _build_where_filter(ctx, query) is None
 
 
-class TestBuildWhereDocumentFilter:
-    def test_none_when_query_text_empty(self):
-        assert _build_where_document_filter("") is None
-        assert _build_where_document_filter("ab") is None
+class TestSimilarityFromDistance:
+    def test_cosine_space(self):
+        assert _similarity_from_distance(0.25, "cosine") == 0.75
 
-    def test_contains_first_long_term(self):
-        w = _build_where_document_filter("anxiety breathing exercise relaxation")
-        assert w == {"$contains": "anxiety"}
+    def test_l2_space_recovers_cosine(self):
+        # squared L2 between unit vectors is 2 - 2*cos
+        assert _similarity_from_distance(2 - 2 * 0.4, "l2") == pytest.approx(0.4)
 
-    def test_lowercase_contains(self):
-        w = _build_where_document_filter("ANXIETY")
-        assert w == {"$contains": "anxiety"}
+    def test_clamped(self):
+        assert _similarity_from_distance(2.5, "l2") == 0.0
 
 
 class TestSafetyRiskFromMetadata:

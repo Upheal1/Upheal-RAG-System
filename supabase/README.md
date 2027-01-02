@@ -19,6 +19,7 @@ SQL migrations for Upheal's Supabase PostgreSQL instance. Apply in order (prefix
 | 011 | `011_fix_security_definer_functions.sql` | Fix security definer exposure |
 | 012 | `012_enable_rls_policies.sql` | Enable RLS on all tables |
 | 013 | `013_roadmap_ninety_day.sql` | 90-day roadmap columns + auth signup trigger |
+| 014 | `014_sync_versions_and_journal.sql` | `version` lock columns + `journal_entries` |
 
 ## Schema Map
 

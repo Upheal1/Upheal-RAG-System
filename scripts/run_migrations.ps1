@@ -4,7 +4,7 @@
     UpHeal Deployment Script — Task 5C: Run Supabase Migrations
 
 .DESCRIPTION
-    Applies migrations 012 and 013 to the Supabase PostgreSQL database.
+    Applies migrations 012 to 014 to the Supabase PostgreSQL database.
     Requires the SUPABASE_DB_URL environment variable to be set.
 
 .EXAMPLE
@@ -67,6 +67,7 @@ Write-Host ""
 $migrations = @(
     "012_enable_rls_policies.sql"
     "013_roadmap_ninety_day.sql"
+    "014_sync_versions_and_journal.sql"
 )
 
 Write-Host "→ Running migrations..." -ForegroundColor Yellow

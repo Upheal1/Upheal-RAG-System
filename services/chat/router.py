@@ -9,7 +9,7 @@ Endpoints:
 from fastapi import APIRouter, Depends, HTTPException, status
 
 from services.chat.schemas import ChatHistoryResponse, ChatRequest, ChatResponse
-from services.chat.service import create_chat_service
+from services.chat.service import ChatSessionNotFoundError, create_chat_service
 from services.gateway.auth_middleware import AuthenticatedUser, get_current_user
 from services.shared.logging import get_logger
 
@@ -27,7 +27,7 @@ router = APIRouter(prefix="/chat", tags=["chat"])
         422: {"description": "Validation error"},
     },
 )
-async def send_chat_message(
+def send_chat_message(
     request: ChatRequest,
     user: AuthenticatedUser = Depends(get_current_user),
 ) -> ChatResponse:
@@ -46,6 +46,11 @@ async def send_chat_message(
         return service.send_message(
             user_id=str(user.user_id),
             request=request,
+        )
+    except ChatSessionNotFoundError:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Chat session not found",
         )
     except ValueError as e:
         logger.warning("chat.send.validation_error", error=str(e))
@@ -69,7 +74,7 @@ async def send_chat_message(
         404: {"description": "Session not found"},
     },
 )
-async def get_chat_history(
+def get_chat_history(
     session_id: str,
     user: AuthenticatedUser = Depends(get_current_user),
 ) -> ChatHistoryResponse:

@@ -1,18 +1,23 @@
 import asyncio
 import os
 from datetime import datetime, timezone
-from typing import Any, Dict, List, Optional, Union
+from typing import Any, Dict, List, Optional, Type, TypeVar, Union
 
 from fastapi import Depends, FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, ValidationError
 from slowapi import Limiter
 from slowapi.util import get_remote_address
 from starlette.middleware.base import BaseHTTPMiddleware
 
 from services.gateway.auth_middleware import AuthenticatedUser, get_current_user
 
+from services.assessment.core import (
+    detect_crisis_signal,
+    infer_answers_dict,
+    validate_phq9_gad7_answers,
+)
 from services.gateway.orchestrator import run_assessment_chain
 from services.gateway.schemas import RoadmapRequest, RoadmapResponse
 from services.shared.env_validation import validate_env
@@ -24,6 +29,7 @@ from services.shared.schemas import (
 )
 from services.assessment.router import router as assessment_router
 from services.knowledge_base.router import router as kb_router
+from services.knowledge_base.stats import count_indexed_documents
 from services.architect.router import router as architect_router
 from services.ingestion.router import router as ingestion_router
 from services.auditor.router import router as auditor_router
@@ -35,7 +41,18 @@ from services.roadmap.router import router as roadmap_router
 
 logger = get_logger(__name__)
 
-limiter = Limiter(key_func=get_remote_address)
+
+def rate_limit_key(request: Request) -> str:
+    """
+    Limit per user, not per IP: behind Render's proxy all clients share one IP.
+
+    The limit runs after `get_current_user` has verified the token.
+    """
+    user = getattr(request.state, "user", None)
+    return f"user:{user.user_id}" if user else get_remote_address(request)
+
+
+limiter = Limiter(key_func=rate_limit_key)
 
 app = FastAPI(
     title="Upheal Microservices Gateway",
@@ -110,7 +127,7 @@ class AssessRequest(BaseModel):
     """
     Gateway request for `POST /api/assess`.
 
-    - `user_id` (required): stable identifier for the caller.
+    - `user_id` (optional): ignored; the verified JWT decides who the caller is.
     - `raw_forms_json`: optional wrapper dict or list. Prefer
       `{"answers": {"gad7_q1": 0..3, ...}, "risk_flags": {"suicidal": false}}`.
       A flat dict whose keys look like GAD/PHQ question ids is treated as answers.
@@ -122,7 +139,7 @@ class AssessRequest(BaseModel):
       `social_ratio` / `productivity_ratio` for enhanced `r_app`.
     """
 
-    user_id: str
+    user_id: Optional[str] = None
     session_id: Optional[str] = None
     locale: str = "en"
     raw_forms_json: Union[Dict[str, Any], List[Dict[str, Any]]] = Field(
@@ -175,14 +192,8 @@ def health_check() -> HealthResponse:
             path_exists = os.path.exists(chroma_path)
             is_dir = os.path.isdir(chroma_path) if path_exists else False
             if path_exists and is_dir:
-                items = os.listdir(chroma_path)
-                chroma_db_file = os.path.join(chroma_path, "chroma.sqlite3")
-                kb_healthy = os.path.exists(chroma_db_file)
-
-                if kb_healthy:
-                    doc_count = len([f for f in items if len(f) == 36 and "-" in f])
-                    if doc_count == 0:
-                        doc_count = 1
+                doc_count = count_indexed_documents(chroma_path)
+                kb_healthy = doc_count > 0
     except Exception:
         pass
 
@@ -196,7 +207,8 @@ def health_check() -> HealthResponse:
 @app.get("/debug/paths", tags=["debug"])
 def debug_paths():
     """Debug endpoint to check file paths in the container."""
-    import os
+    if os.getenv("ENABLE_DEBUG_ENDPOINTS", "").lower() not in {"1", "true", "yes"}:
+        raise HTTPException(status_code=404, detail="Not Found")
 
     chroma_path = os.environ.get("UPHEAL_CHROMA_PATH", "./data/vector_db_mini")
     result = {
@@ -218,6 +230,43 @@ def debug_paths():
     return result
 
 
+RequestModel = TypeVar("RequestModel", bound=BaseModel)
+
+
+def _parse_request(model: Type[RequestModel], payload: Dict[str, Any]) -> RequestModel:
+    """Validate the body, reporting a malformed one as 422 rather than 500."""
+    try:
+        return model.model_validate(payload)
+    except ValidationError as e:
+        raise HTTPException(
+            status_code=422,
+            detail=e.errors(
+                include_url=False, include_context=False, include_input=False
+            ),
+        )
+
+
+def _merge_answers(raw_forms: Any, answers: Optional[Dict[str, int]]) -> Any:
+    """Fold top-level `answers` into `raw_forms_json`, keeping any crisis signal."""
+    if answers is None:
+        return raw_forms
+    merged = {**(raw_forms if isinstance(raw_forms, dict) else {}), "answers": answers}
+    if detect_crisis_signal(raw_forms):
+        merged["risk_flags"] = {"suicidal": True}
+    return merged
+
+
+def _reject_invalid_scales(raw_payload: Any) -> None:
+    """
+    Raise 422 for incomplete or out-of-range GAD-7/PHQ-9 answers.
+
+    A crisis signal takes precedence: that user must get emergency guidance, not a
+    form error.
+    """
+    if not detect_crisis_signal(raw_payload):
+        validate_phq9_gad7_answers(infer_answers_dict(raw_payload) or {})
+
+
 @app.post("/api/assess", response_model=AssessGatewayResponse, tags=["assessment"])
 @limiter.limit("10/minute")
 def assess(
@@ -226,13 +275,9 @@ def assess(
     user: AuthenticatedUser = Depends(get_current_user),
 ) -> AssessGatewayResponse:
     try:
-        req = AssessRequest.model_validate(payload)
-        raw_payload: Any = req.raw_forms_json
-        if req.answers is not None:
-            if isinstance(raw_payload, dict):
-                raw_payload = {**raw_payload, "answers": req.answers}
-            else:
-                raw_payload = {"answers": req.answers}
+        req = _parse_request(AssessRequest, payload)
+        raw_payload = _merge_answers(req.raw_forms_json, req.answers)
+        _reject_invalid_scales(raw_payload)
 
         effective_screen_time = req.screen_time_minutes
         if req.screenTimeData is not None and req.screenTimeData.totalMinutes > 0:
@@ -266,13 +311,9 @@ def generate_roadmap(
     This is the modern API contract for new clients.
     """
     try:
-        req = RoadmapRequest.model_validate(payload)
-        raw_payload: Any = req.raw_forms_json
-        if req.answers is not None:
-            if isinstance(raw_payload, dict):
-                raw_payload = {**raw_payload, "answers": req.answers}
-            else:
-                raw_payload = {"answers": req.answers}
+        req = _parse_request(RoadmapRequest, payload)
+        raw_payload = _merge_answers(req.raw_forms_json, req.answers)
+        _reject_invalid_scales(raw_payload)
 
         effective_screen_time = req.screen_time_minutes
         if req.screenTimeData is not None and req.screenTimeData.totalMinutes > 0:

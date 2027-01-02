@@ -1,52 +1,24 @@
-{
-  "regions": ["egyion:1"],
-  "services": [
-    {
-      "serviceType": "web",
-      "name": "upheal-gateway",
-      "repo": "https://github.com/Upheal1/Upheal-RAG-System",
-      "branch": "main",
-      "dockerfile": "deployments/Dockerfile",
-      "healthCheckPath": "/health",
-      "autoDeploy": true,
-      "envVars": [
-        {
-          "key": "UPHEAL_CHROMA_PATH",
-          "value": "${CHROMA_URL}"
-        },
-        {.
-          "key": "OLLAMA_BASE_URL",
-          "value": "${OLLAMA_URL}"
-        },
-        {
-          "key": "OLLAMA_MODEL",
-          "value": "qwen2.5:7b"
-        },
-        {
-          "key": "OPENAI_API_KEY",
-          "value": "${OPENAI_API_KEY}",
-          "sync": false
-        },
-        {
-          "key": "GOOGLE_API_KEY",
-          "value": "${GOOGLE_API_KEY}",
-          "sync": false
-        },
-        {
-          "key": "SUPABASE_JWT_SECRET",
-          "value": "${SUPABASE_JWT_SECRET}",
-          "sync": false
-        },
-        {
-          "key": "UPHEAL_SUPABASE_URL",
-          "value": "${UPHEAL_SUPABASE_URL}"
-        },
-        {
-          "key": "UPHEAL_SUPABASE_KEY",
-          "value": "${UPHEAL_SUPABASE_KEY}",
-          "sync": false
-        }
-      ]
-    }
-  ]
-}
+services:
+  - type: web
+    name: upheal-gateway
+    runtime: docker
+    repo: https://github.com/Upheal1/Upheal-RAG-System
+    branch: main
+    dockerfilePath: ./deployments/Dockerfile
+    dockerContext: .
+    healthCheckPath: /health
+    autoDeploy: true
+    envVars:
+      - key: UPHEAL_CHROMA_PATH
+        value: ./data/vector_db_mini
+      - key: UPHEAL_CHROMA_COLLECTION
+        value: clinical_rag_mini
+      # sync: false = entered in the Render dashboard, never committed
+      - key: SUPABASE_JWT_SECRET
+        sync: false
+      - key: UPHEAL_SUPABASE_URL
+        sync: false
+      - key: UPHEAL_SUPABASE_KEY
+        sync: false
+      - key: ALLOWED_ORIGINS
+        sync: false
