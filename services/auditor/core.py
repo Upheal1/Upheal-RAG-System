@@ -262,6 +262,7 @@ def build_emergency_roadmap(user_id: str, *, locale: str = "en") -> FinalRoadmap
                 xp_reward=0,
                 utility_score=0.0,
                 source_reference="auditor",
+                metadata={"hotlines": HOTLINES[lang]},
             )
         ],
         safety_status="RED",

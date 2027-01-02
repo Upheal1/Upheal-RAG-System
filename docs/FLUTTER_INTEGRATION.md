@@ -99,7 +99,7 @@ Authenticated. Rate-limited (10/min). Runs the full clinical assessment pipeline
 
 > **Crisis response.** If `risk_flags.suicidal` is true or `phq9_q9` is 1 or more, the
 > response is `safety_status: "RED"`: `suggested_tasks` holds a single `emergency_resources`
-> item, `days` is empty and `next_checkup_days` is 1. This also applies to incomplete forms.
+> item (its `metadata.hotlines` lists name, number and description), `days` is empty and `next_checkup_days` is 1. This also applies to incomplete forms.
 > The app must show this guidance prominently. The same rules apply to `POST /api/roadmap`.
 > In chat, a crisis message is answered with
 > `assistant_message.metadata.safety_status == "RED"`.
@@ -469,7 +469,7 @@ When `safety_status` is `"RED"`, `emergency_payload` is populated:
   "emergency_payload": {
     "message": "Immediate support is available...",
     "hotlines": [
-      { "name": "988 Suicide & Crisis Lifeline", "number": "988", "description": "24/7 support" }
+      { "name": "Mental Health Hotline (Egypt)", "number": "16328", "description": "24/7 support" }
     ],
     "immediate_action": "Contact emergency services or a crisis helpline immediately.",
     "locale": "en"

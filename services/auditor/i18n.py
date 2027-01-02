@@ -105,7 +105,8 @@ GUIDANCE_MESSAGES: Dict[str, Dict[str, str]] = {
     "en": {
         "red": (
             "I'm really sorry you're going through this. If you feel in immediate danger, "
-            "or you're thinking about harming yourself, please contact your local emergency number now. "
+            "or you're thinking about harming yourself, please call the emergency number 123 (ambulance, Egypt) now. "
+            "For free, confidential mental health support, call 16328, 24 hours a day. "
             "If you can, reach out right away to a trusted person or support line, and seek urgent "
             "help from a qualified mental health professional."
         ),
@@ -117,7 +118,8 @@ GUIDANCE_MESSAGES: Dict[str, Dict[str, str]] = {
     "ar": {
         "red": (
             "أنا آسف لأنك تمرّ بهذا. إذا كنت في خطر فوري أو تفكر في إيذاء نفسك، "
-            "فالرجاء الاتصال برقم الطوارئ المحلي فورًا. إن استطعت، تواصل حالًا مع شخص موثوق أو خط دعم، "
+            "فالرجاء الاتصال فورًا برقم الطوارئ 123 (الإسعاف في مصر). "
+            "وللدعم النفسي المجاني والسري اتصل بالخط الساخن 16328 على مدار 24 ساعة. إن استطعت، تواصل حالًا مع شخص موثوق أو خط دعم، "
             "واطلب مساعدة عاجلة من مختص/ة بالصحة النفسية."
         ),
         "yellow": (
@@ -132,39 +134,31 @@ GUIDANCE_MESSAGES: Dict[str, Dict[str, str]] = {
 # Hotline / emergency resource data
 # ---------------------------------------------------------------------------
 
+# Egypt. 16328 is the Ministry of Health line (General Secretariat of Mental Health
+# and Addiction Treatment); it does not replace 123 when life is in danger.
 HOTLINES: Dict[str, List[Dict[str, str]]] = {
     "en": [
         {
-            "name": "Emergency Services",
-            "number": "911",
+            "name": "Ambulance (Egypt)",
+            "number": "123",
             "description": "Call for immediate life-threatening emergencies",
         },
         {
-            "name": "988 Suicide & Crisis Lifeline",
-            "number": "988",
-            "description": "Free, confidential, 24/7 support for people in distress",
-        },
-        {
-            "name": "Crisis Text Line",
-            "number": "Text HOME to 741741",
-            "description": "Free crisis counseling via text message",
+            "name": "Mental Health Hotline (Egypt)",
+            "number": "16328",
+            "description": "Free, confidential, 24/7 support from the Ministry of Health",
         },
     ],
     "ar": [
         {
-            "name": "الطوارئ",
-            "number": "911",
-            "description": "اتصل في حالات الطوارئ التي تهدد الحياة فورًا",
+            "name": "الإسعاف",
+            "number": "123",
+            "description": "اتصل فورًا في حالات الخطر على الحياة",
         },
         {
-            "name": "خط المساعدة للأزمات",
-            "number": "988",
-            "description": "دعم مجاني وسري على مدار الساعة للأشخاص في ضائقة",
-        },
-        {
-            "name": "خط الأزمات عبر الرسائل",
-            "number": "HOME إلى 741741",
-            "description": "استشارات أزمات مجانية عبر الرسائل النصية",
+            "name": "الخط الساخن للصحة النفسية",
+            "number": "16328",
+            "description": "دعم مجاني وسري على مدار 24 ساعة من وزارة الصحة والسكان",
         },
     ],
 }

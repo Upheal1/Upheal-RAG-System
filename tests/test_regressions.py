@@ -91,6 +91,16 @@ class TestCrisisGate:
         ]
         assert data["days"] == []
 
+    @pytest.mark.parametrize("locale", ["en", "ar"])
+    def test_egyptian_numbers_are_shown(self, client, locale):
+        body = {"answers": full_answers(q9=1), "locale": locale}
+        data = client.post("/api/assess", json=body).json()
+        task = data["suggested_tasks"][0]
+        assert {h["number"] for h in task["metadata"]["hotlines"]} == {"123", "16328"}
+        for number in ("123", "16328"):
+            assert number in data["overview_paragraph"]
+            assert number in task["content"]
+
     def test_flag_inside_list_payload(self, client):
         body = {
             "answers": full_answers(),
